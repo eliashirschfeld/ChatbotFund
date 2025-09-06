@@ -12,10 +12,10 @@ class AgentState(TypedDict):
     namespace: str
 
 # Configure LlamaIndex globals
-## LISettings.embed_model = GoogleGenAIEmbedding(
-##     model=settings.EMBED_MODEL,
-##     api_key=settings.GOOGLE_API_KEY,
-##     )
+LISettings.embed_model = GoogleGenAIEmbedding(
+    model=settings.EMBED_MODEL,
+    api_key=settings.GOOGLE_API_KEY,
+    )
 
 llm = ChatGoogleGenerativeAI(
     model=settings.LLM_MODEL,
@@ -36,6 +36,7 @@ def node_retrieve(state: AgentState):
 def node_llm(state: AgentState):
     system = ({"role": "system", "content": buffett_prompt_text})
     result = llm.invoke([system] + state["messages"])  # LangChain message format compatible
+    print("reached here")
     state["messages"].append({"role": "assistant", "content": result.content})
     return state
 

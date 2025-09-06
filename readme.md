@@ -9,7 +9,7 @@ docker compose down -v   # stop & remove containers/volumes
 # backend
 cd backend
 .\.venv\Scripts\activate      # Windows PowerShell
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+uvicorn app.server:app --reload --port 8000
 
 # to install requirements for backend:
 pip install -r backend/requirements.txt
