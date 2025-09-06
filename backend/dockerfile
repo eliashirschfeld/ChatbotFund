@@ -1,0 +1,28 @@
+# Use a build arg so you can pin exactly 3.13.7-slim (or fall back to 3.13-slim)
+ARG PYTHON_VERSION=3.13.7-slim
+FROM python:${PYTHON_VERSION}
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# System deps (add git or build-essential if needed)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+# Copy requirements first to leverage Docker layer caching
+COPY requirements.txt /app/requirements.txt
+RUN pip install --upgrade pip \
+ && pip install -r /app/requirements.txt
+
+# App source
+COPY . /app
+
+# Expose FastAPI port
+EXPOSE 8000
+
+# NOTE: .env is provided at runtime via docker-compose (env_file)
+CMD ["uvicorn", "main:app", "--host=0.0.0.0", "--port=8000"]
