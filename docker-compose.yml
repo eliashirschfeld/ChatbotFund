@@ -6,33 +6,72 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       args:
-        # Pin exactly your local version in the image:
-        PYTHON_VERSION: 3.13.7-slim
+        PYTHON_VERSION: "3.11-slim"   # 3.13 works too, but 3.11 has widest lib support today
     working_dir: /app
     volumes:
-      # Mount your backend code for hot-reload
-      - ./backend:/app
-      # Avoid container using your host venv; container keeps its own site-packages
-      - /app/.venv
+      - ./backend:/app                     # hot-reload your code
+      - /app/.venv                         # keep container venv isolated
     env_file:
-      - ./backend/.env   # contains GOOGLE_API_KEY=...
+      - ./backend/.env
+    environment:
+      # Point backend to Weaviate *by service name* on the Docker network
+      WEAVIATE_HTTP: "http://weaviate:8080"
+      WEAVIATE_GRPC: "http://weaviate:50051"
+      VECTOR_STORE: "weaviate"
+      WEAVIATE_CLASS: "AgenticChunk"
+      # Optional: override namespace at runtime if you like
+      DEFAULT_NAMESPACE: "public"
     command: >
-      sh -c "uvicorn main:app --reload --host 0.0.0.0 --port 8000"
+      sh -c "uvicorn app.server:app --reload --host 0.0.0.0 --port 8000"
     ports:
       - "8000:8000"
+    depends_on:
+      weaviate:
+        condition: service_healthy
 
   frontend:
     image: node:22-alpine
     working_dir: /app
     volumes:
       - ./lc-frontend:/app
-      # Prevent container from overwriting host node_modules if you prefer:
+      # If you want to persist node_modules in the container, uncomment:
       # - /app/node_modules
     environment:
-      # Browser calls your host's backend
-      - NEXT_PUBLIC_API_BASE=http://localhost:8000
+      # Browser (running on your host) must call localhost, not the Docker DNS name
+      NEXT_PUBLIC_API_BASE: "http://localhost:8000"
     command: sh -c "npm install && npm run dev -- -p 3000"
     ports:
       - "3000:3000"
     depends_on:
       - backend
+
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.32.6
+    command:
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --scheme
+      - http
+    environment:
+      QUERY_DEFAULTS_LIMIT: "25"
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      CLUSTER_HOSTNAME: "node1"
+      # You don't need vectorizer modules since LlamaIndex provides embeddings
+      ENABLE_MODULES: ""
+    ports:
+      - "8080:8080"
+      - "50051:50051"
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "http://localhost:8080/v1/.well-known/ready", "-O", "-", "--spider"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  weaviate_data:
