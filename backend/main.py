@@ -3,9 +3,7 @@ from langserve import add_routes
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain.prompts import ChatPromptTemplate
 from dotenv import load_dotenv
-from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from langserve import add_routes
 
 load_dotenv()
 
@@ -13,12 +11,12 @@ app = FastAPI(title="LangChain Backend")
 
 # --- Define chain ---
 prompt = ChatPromptTemplate.from_messages([
-    ("system", "You are a concise, helpful assistant."),
+    ("system", "You are an AI assistant"),
     ("human", "{input}")
 ])
 
 primary_llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.2)
-fallback_llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash", temperature=0.0)
+fallback_llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash-lite", temperature=0.0)
 
 # Base chain
 base_chain = prompt | primary_llm

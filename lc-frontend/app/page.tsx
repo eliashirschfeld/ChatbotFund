@@ -1,82 +1,128 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { availableModels, type ModelId } from "../config/models";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"; // works with proxy or direct
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "/api"; 
 
 export default function Page() {
   const [q, setQ] = useState("");
   const [answer, setAnswer] = useState("");
+  const [model, setModel] = useState<ModelId>("gemini");
   const [err, setErr] = useState<string | null>(null);
+  const [isStreaming, setIsStreaming] = useState(false);
 
-async function ask() {
-  setAnswer("");
+    
+  // Abort controller for Cancel button
+  const abortRef = useRef<AbortController | null>(null);
 
-  try {
+  
+  // For auto-scroll
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const scheduleScrollToBottom = () => {
+    if (rafRef.current != null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const el = containerRef.current;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+    });
+  };
+
+  // Clean up on unmount
+  useEffect(() => {
+    return () => {
+      if (abortRef.current) abortRef.current.abort();
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
+
+  async function ask() {
+    setAnswer("");
+    setErr(null);
+
     const res = await fetch(`${API_BASE}/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ input: { input: q } }),
+      body: JSON.stringify({
+        input: { input: q },
+        model: model, // harmless if backend ignores it
+      }),
     });
 
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+    if (!res.ok || !res.body) {
+      setErr(`HTTP ${res.status} ${res.statusText}`);
+      return;
     }
 
-    // Handle server-sent events
-    const reader = res.body?.getReader();
+    const reader = res.body.getReader();
     const decoder = new TextDecoder();
-    
-    if (!reader) {
-      throw new Error("No reader available");
-    }
+    let buffer = "";
+
+    const processBuffer = () => {
+      // Handle both \n\n and \r\n\r\n as SSE frame separators
+      let sepIndex;
+      while (
+        (sepIndex = buffer.indexOf("\n\n")) !== -1 ||
+        (sepIndex = buffer.indexOf("\r\n\r\n")) !== -1
+      ) {
+        const frame = buffer.slice(0, sepIndex);
+        buffer = buffer.slice(sepIndex + (buffer[sepIndex] === "\r" ? 4 : 2));
+
+        // Parse only data: lines
+        for (const rawLine of frame.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+
+          const jsonText = line.slice(5).trim();
+          if (!jsonText || jsonText === "[DONE]") continue;
+
+          try {
+            const payload = JSON.parse(jsonText);
+
+            // Try common paths LangServe emits
+            const token =
+              payload?.data?.chunk?.content ??
+              payload?.data?.content ??
+              payload?.content ??
+              "";
+
+            if (token) setAnswer((prev) => prev + token);
+          } catch {
+            // ignore partials/keepalives
+          }
+        }
+      }
+    };
 
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      
-      const chunk = decoder.decode(value);
-      const lines = chunk.split('\n').filter(line => line.trim() !== '');
-      
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const data = line.slice(6);
-          if (data === '[DONE]') break;
-          
-          try {
-            const parsed = JSON.parse(data);
-            setAnswer(prev => prev + (parsed.content || ''));
-          } catch (e) {
-            console.warn('Failed to parse chunk:', data);
-          }
-        }
-      }
+      buffer += decoder.decode(value, { stream: true });
+      processBuffer();
     }
 
-  } catch (e: any) {
-    setAnswer(`Error: ${e.message}`);
+    // Flush any last partial frame
+    buffer += decoder.decode();
+    processBuffer();
   }
-}
 
  return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      <main style={{ 
-        maxWidth: "800px", 
-        margin: "0 auto",
-        padding: "20px",
-        width: "100%",
-        flex: 1,
-        display: "flex",
-        flexDirection: "column"
-      }}>
-        <h1 style={{ 
-          textAlign: "center", 
-          fontSize: "2rem", 
-          marginBottom: "2rem",
-          fontWeight: "600"
-        }}>
-          AI Chat Assistant
-        </h1>
-
+      <main style={{ maxWidth: "800px", margin: "0 auto", padding: "20px", width: "100%", flex: 1, display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2rem" }}>
+          <h1 style={{ fontSize: "2rem", fontWeight: "600" }}>AI Chat Assistant</h1>
+          <select
+            value={model}
+            onChange={(e) => setModel(e.target.value as ModelId)}
+            className="chat-input"
+            style={{ padding: "8px 12px", width: "auto" }}
+          >
+            {availableModels.map(m => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+        </div>
         <div style={{ flex: 1 }}>
           <div className="chat-message" style={{ 
             whiteSpace: "pre-wrap", 
