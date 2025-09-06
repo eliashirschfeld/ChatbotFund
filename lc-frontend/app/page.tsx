@@ -37,75 +37,102 @@ export default function Page() {
     };
   }, []);
 
-  async function ask() {
+async function ask() {
+    if (!q.trim()) {
+        setErr("Please enter a message");
+        return;
+    }
+
     setAnswer("");
     setErr(null);
+    setIsStreaming(true);
 
-    const res = await fetch(`${API_BASE}/chat/stream`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        input: { input: q },
-        model: model, // harmless if backend ignores it
-      }),
-    });
+    try {
+        const abortController = new AbortController();
+        abortRef.current = abortController;
 
-    if (!res.ok || !res.body) {
-      setErr(`HTTP ${res.status} ${res.statusText}`);
-      return;
-    }
+        const res = await fetch(`${API_BASE}/chat/stream`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                input: q,
+                model: model
+            }),
+            signal: abortController.signal
+        });
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    const processBuffer = () => {
-      // Handle both \n\n and \r\n\r\n as SSE frame separators
-      let sepIndex;
-      while (
-        (sepIndex = buffer.indexOf("\n\n")) !== -1 ||
-        (sepIndex = buffer.indexOf("\r\n\r\n")) !== -1
-      ) {
-        const frame = buffer.slice(0, sepIndex);
-        buffer = buffer.slice(sepIndex + (buffer[sepIndex] === "\r" ? 4 : 2));
-
-        // Parse only data: lines
-        for (const rawLine of frame.split(/\r?\n/)) {
-          const line = rawLine.trim();
-          if (!line.startsWith("data:")) continue;
-
-          const jsonText = line.slice(5).trim();
-          if (!jsonText || jsonText === "[DONE]") continue;
-
-          try {
-            const payload = JSON.parse(jsonText);
-
-            // Try common paths LangServe emits
-            const token =
-              payload?.data?.chunk?.content ??
-              payload?.data?.content ??
-              payload?.content ??
-              "";
-
-            if (token) setAnswer((prev) => prev + token);
-          } catch {
-            // ignore partials/keepalives
-          }
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status} ${res.statusText}`);
         }
-      }
-    };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      processBuffer();
+        const reader = res.body?.getReader();
+        if (!reader) {
+            throw new Error('No reader available');
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+
+            // Append new chunks to buffer and split by newlines
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n');
+            
+            // Process all complete lines
+            for (let i = 0; i < lines.length - 1; i++) {
+                const line = lines[i].trim();
+                if (line) {
+                    try {
+                        const chunk = JSON.parse(line);
+                        if (chunk.error) {
+                            throw new Error(chunk.error);
+                        }
+                        if (chunk.content) {
+                            setAnswer(prev => prev + chunk.content);
+                            scheduleScrollToBottom();
+                        }
+                    } catch (e) {
+                        console.error('Error parsing chunk:', e);
+                    }
+                }
+            }
+            
+            // Keep the last incomplete line in the buffer
+            buffer = lines[lines.length - 1];
+        }
+
+        // Process any remaining buffer content
+        if (buffer.trim()) {
+            try {
+                const chunk = JSON.parse(buffer.trim());
+                if (chunk.error) {
+                    throw new Error(chunk.error);
+                }
+                if (chunk.content) {
+                    setAnswer(prev => prev + chunk.content);
+                    scheduleScrollToBottom();
+                }
+            } catch (e) {
+                console.error('Error parsing final chunk:', e);
+            }
+        }
+
+    } catch (error) {
+        if (typeof error === "object" && error !== null && "name" in error && (error as any).name === 'AbortError') {
+            setErr('Request cancelled');
+        } else if (typeof error === "object" && error !== null && "message" in error) {
+            setErr((error as any).message);
+        } else {
+            setErr('An unknown error occurred');
+        }
+    } finally {
+        setIsStreaming(false);
+        abortRef.current = null;
     }
-
-    // Flush any last partial frame
-    buffer += decoder.decode();
-    processBuffer();
-  }
+}
 
  return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
@@ -163,17 +190,34 @@ export default function Page() {
                 }
               }}
             />
+            {isStreaming ? (
             <button
-              className="chat-button"
-              onClick={ask}
-              style={{ 
-                padding: "12px 24px", 
-                fontSize: "1rem",
-                fontWeight: "500"
-              }}
+                className="chat-button"
+                onClick={() => abortRef.current?.abort()}
+                style={{ 
+                    padding: "12px 24px", 
+                    fontSize: "1rem",
+                    fontWeight: "500",
+                    backgroundColor: "#dc3545"
+                }}
             >
-              Send
+                Cancel
             </button>
+        ) : (
+            <button
+                className="chat-button"
+                onClick={ask}
+                disabled={!q.trim()}
+                style={{ 
+                    padding: "12px 24px", 
+                    fontSize: "1rem",
+                    fontWeight: "500",
+                    opacity: !q.trim() ? "0.5" : "1"  // Add visual feedback for disabled state
+                }}
+            >
+                Send
+            </button>
+            )}
           </div>
           {err && (
             <p style={{ 

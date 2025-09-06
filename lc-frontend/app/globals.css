@@ -48,3 +48,13 @@ body {
 .chat-button:hover {
   background-color: var(--button-hover);
 }
+
+.loading-dots {
+    animation: loadingDots 1.5s infinite;
+}
+
+@keyframes loadingDots {
+    0% { opacity: .2; }
+    20% { opacity: 1; }
+    100% { opacity: .2; }
+}
