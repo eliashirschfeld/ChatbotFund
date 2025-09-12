@@ -7,12 +7,16 @@ from app.models import get_embeddings
 from app.vectorstores.faiss_store import FaissLlamaIndexStore
 from app.vectorstores.weaviate_store import WeaviateLlamaIndexStore
 from app.rag.retriever import as_retriever
+from langchain_google_genai import GoogleGenerativeAI, GoogleGenerativeAIEmbeddings
 
 # build vector store
 def get_vector_store():
     if settings.vector_backend == "weaviate":
         return WeaviateLlamaIndexStore(settings.weaviate_endpoint)
     return FaissLlamaIndexStore(settings.index_dir)
+
+embed = GoogleGenerativeAIEmbeddings(model=settings.embedding_model, api_key=settings.gemini_api_key)
+llm = GoogleGenerativeAI(model=settings.llm_model, api_key=settings.gemini_api_key)
 
 vector_store = get_vector_store()
 retriever = as_retriever(vector_store, top_k=4)
