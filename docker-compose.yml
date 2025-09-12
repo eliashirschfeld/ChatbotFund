@@ -1,6 +1,8 @@
 services:
   api:
-    build: ./docker/api
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
     env_file: .env
     ports:
       - "8000:8000"
@@ -30,7 +32,9 @@ services:
 
   # Minimal MCP-like PDF value extractor (HTTP) for demo purposes
   mcp-pdf:
-    build: ./docker/mcp/pdf-extractor
+    build:
+      context: .
+      dockerfile: docker/mcp/pdf-extractor/Dockerfile
     environment:
       HOST: 0.0.0.0
       PORT: 8081
