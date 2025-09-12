@@ -1,0 +1,44 @@
+services:
+  api:
+    build: ./docker/api
+    env_file: .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./.env:/app/.env:ro
+    depends_on:
+      - mcp-pdf
+    command: [
+      "uvicorn", "app.api.server:app",
+      "--host", "0.0.0.0", "--port", "8000", "--reload"
+    ]
+
+  # Optional vector backend (disabled by default). Start with: `docker compose --profile weaviate up`
+  weaviate:
+    image: semitechnologies/weaviate:1.24.12
+    profiles: ["weaviate"]
+    restart: on-failure
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: "/var/lib/weaviate"
+      DEFAULT_VECTORIZER_MODULE: "none"
+    ports:
+      - "8080:8080"
+    volumes:
+      - weaviate_data:/var/lib/weaviate
+
+  # Minimal MCP-like PDF value extractor (HTTP) for demo purposes
+  mcp-pdf:
+    build: ./docker/mcp/pdf-extractor
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8081
+      UPLOAD_MOUNT: /srv/uploads
+    volumes:
+      - ./data/uploads:/srv/uploads
+    ports:
+      - "8081:8081"
+
+volumes:
+  weaviate_data:

@@ -13,8 +13,6 @@ build/
 .env.*
 !.env.example
 config.json
-tutorial.ipynb
-html-old-frontend/
 
 # ---- FastAPI / LangChain ----
 # If you generate logs or run artifacts
